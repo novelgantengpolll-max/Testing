@@ -1,0 +1,78 @@
+name: NHPROJECT AUTO BUILDER
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.zip'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Repository
+        uses: actions/checkout@v4
+
+      - name: Find ZIP Project
+        id: project
+        shell: bash
+        run: |
+          ZIP=$(find . -maxdepth 1 -type f \
+            -iname "*.zip" -printf '%T@ %p\n' \
+            | sort -nr | head -n 1 | cut -d' ' -f2-)
+
+          if [ -z "$ZIP" ]; then
+            echo "ZIP proyek tidak ditemukan!"
+            exit 1
+          fi
+
+          echo "ZIP ditemukan: $ZIP"
+          mkdir -p extracted
+          unzip -q "$ZIP" -d extracted
+
+          FILE=$(find extracted -name pubspec.yaml \
+            -type f -print -quit)
+
+          if [ -z "$FILE" ]; then
+            echo "pubspec.yaml tidak ditemukan dalam ZIP!"
+            exit 1
+          fi
+
+          DIR=$(dirname "$FILE")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Check Flutter
+        run: flutter doctor -v
+
+      - name: Install Dependencies
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: flutter pub get
+
+      - name: Build Release APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NHPROJECT-APK
+          path: ${{ steps.project.outputs.dir }}/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
